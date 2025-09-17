@@ -1,0 +1,679 @@
+openapi: 3.0.3
+info:
+  title: Prometheus Alert Analysis AI Agent API
+  description: API for automated infrastructure alert analysis and reporting
+  version: 1.0.0
+  contact:
+    name: Infrastructure Analysis Team
+    email: infra-analysis@company.com
+
+servers:
+  - url: https://alert-analyzer.company.com/api/v1
+    description: Production server
+  - url: https://staging-alert-analyzer.company.com/api/v1
+    description: Staging server
+
+paths:
+  /alerts/webhook:
+    post:
+      summary: Receive Prometheus AlertManager webhook
+      description: Primary endpoint for receiving alerts from Prometheus AlertManager
+      operationId: receiveAlerts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertManagerWebhook'
+      responses:
+        '200':
+          description: Alerts received and processed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResponse'
+        '400':
+          description: Invalid webhook payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized - invalid webhook token
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+
+  /analysis/{sessionId}:
+    get:
+      summary: Get analysis session status and results
+      description: Retrieve the current status and results of an analysis session
+      operationId: getAnalysisSession
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Unique analysis session identifier
+      responses:
+        '200':
+          description: Analysis session details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisSession'
+        '404':
+          description: Analysis session not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+
+  /analysis/{sessionId}/reports:
+    post:
+      summary: Trigger report delivery for analysis session
+      description: Generate and deliver analysis reports to configured channels
+      operationId: triggerReportDelivery
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Analysis session identifier
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportDeliveryRequest'
+      responses:
+        '200':
+          description: Report delivery initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDeliveryResponse'
+        '400':
+          description: Invalid delivery request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Analysis session not found
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+
+    get:
+      summary: List reports for analysis session
+      description: Get all reports generated for an analysis session
+      operationId: getSessionReports
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Analysis session identifier
+      responses:
+        '200':
+          description: List of reports for the session
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Report'
+        '404':
+          description: Analysis session not found
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+
+  /config:
+    get:
+      summary: Get system configuration
+      description: Retrieve current system configuration settings
+      operationId: getConfiguration
+      parameters:
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [alert_thresholds, notification_channels, ai_parameters, authentication, discovery]
+          description: Filter by configuration category
+        - name: environment
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Environment scope
+      responses:
+        '200':
+          description: System configuration
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Configuration'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+
+    put:
+      summary: Update system configuration
+      description: Update configuration settings
+      operationId: updateConfiguration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigurationUpdate'
+      responses:
+        '200':
+          description: Configuration updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Configuration'
+        '400':
+          description: Invalid configuration data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Insufficient permissions to update configuration
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+        - bearerAuth: []
+
+  /health:
+    get:
+      summary: Health check endpoint
+      description: Check system health and dependencies
+      operationId: healthCheck
+      responses:
+        '200':
+          description: System is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+        '503':
+          description: System is unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+
+  /metrics:
+    get:
+      summary: Prometheus metrics endpoint
+      description: Expose metrics in Prometheus format
+      operationId: getMetrics
+      responses:
+        '200':
+          description: Metrics in Prometheus format
+          content:
+            text/plain:
+              schema:
+                type: string
+
+components:
+  schemas:
+    AlertManagerWebhook:
+      type: object
+      required:
+        - receiver
+        - status
+        - alerts
+        - groupKey
+      properties:
+        receiver:
+          type: string
+          description: AlertManager receiver name
+        status:
+          type: string
+          enum: [firing, resolved]
+          description: Overall status of alert group
+        alerts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Alert'
+          description: List of alerts in the webhook
+        groupKey:
+          type: string
+          description: Unique key for alert group
+        groupLabels:
+          type: object
+          additionalProperties:
+            type: string
+          description: Labels common to the alert group
+        commonLabels:
+          type: object
+          additionalProperties:
+            type: string
+          description: Labels common to all alerts
+        commonAnnotations:
+          type: object
+          additionalProperties:
+            type: string
+          description: Annotations common to all alerts
+        externalURL:
+          type: string
+          format: uri
+          description: AlertManager external URL
+        version:
+          type: string
+          description: AlertManager version
+
+    Alert:
+      type: object
+      required:
+        - status
+        - labels
+        - annotations
+        - startsAt
+        - fingerprint
+      properties:
+        status:
+          type: string
+          enum: [firing, resolved]
+          description: Alert status
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+          description: Alert labels
+          example:
+            alertname: "HighCPUUsage"
+            instance: "web-01:9100"
+            severity: "warning"
+            service: "web-frontend"
+        annotations:
+          type: object
+          additionalProperties:
+            type: string
+          description: Alert annotations
+          example:
+            description: "CPU usage is above 80%"
+            summary: "High CPU on {{$labels.instance}}"
+            runbook_url: "https://wiki.company.com/runbooks/high-cpu"
+        startsAt:
+          type: string
+          format: date-time
+          description: When the alert started firing
+        endsAt:
+          type: string
+          format: date-time
+          description: When the alert resolved (0001-01-01T00:00:00Z if still firing)
+        generatorURL:
+          type: string
+          format: uri
+          description: URL of the rule that generated the alert
+        fingerprint:
+          type: string
+          description: Unique alert fingerprint for deduplication
+
+    AnalysisSession:
+      type: object
+      required:
+        - sessionId
+        - triggerAlertFingerprint
+        - status
+        - startedAt
+        - sessionType
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+          description: Unique session identifier
+        triggerAlertFingerprint:
+          type: string
+          description: Primary alert that triggered analysis
+        correlatedAlertFingerprints:
+          type: array
+          items:
+            type: string
+          description: Related alerts processed together
+        sessionType:
+          type: string
+          enum: [immediate, batch, scheduled]
+          description: Analysis trigger type
+        status:
+          type: string
+          enum: [pending, in_progress, completed, failed, timeout]
+          description: Current session status
+        startedAt:
+          type: string
+          format: date-time
+          description: Analysis start time
+        completedAt:
+          type: string
+          format: date-time
+          description: Analysis completion time
+        timeoutAt:
+          type: string
+          format: date-time
+          description: Maximum analysis duration
+        analysisDepth:
+          type: string
+          enum: [basic, comprehensive, deep]
+          description: Analysis complexity level
+        findings:
+          type: object
+          description: Structured analysis results
+        recommendations:
+          type: object
+          description: Solution recommendations with confidence scores
+        confidenceScore:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+          description: Overall analysis confidence
+        aiModelVersion:
+          type: string
+          description: Version of AI model used
+
+    Report:
+      type: object
+      required:
+        - reportId
+        - sessionId
+        - reportType
+        - format
+        - title
+        - generatedAt
+      properties:
+        reportId:
+          type: string
+          format: uuid
+          description: Unique report identifier
+        sessionId:
+          type: string
+          format: uuid
+          description: Associated analysis session
+        reportType:
+          type: string
+          enum: [summary, detailed, executive]
+          description: Report format type
+        format:
+          type: string
+          enum: [json, markdown, html, slack, email]
+          description: Output format
+        title:
+          type: string
+          description: Report title
+        summary:
+          type: string
+          description: Executive summary
+        rootCauseAnalysis:
+          type: object
+          description: Detailed root cause findings
+        solutionRecommendations:
+          type: object
+          description: Prioritized recommendations
+        impactAssessment:
+          type: object
+          description: Analysis of affected systems
+        timeline:
+          type: object
+          description: Chronological sequence of events
+        artifacts:
+          type: object
+          description: Supporting evidence
+        generatedAt:
+          type: string
+          format: date-time
+          description: Report generation time
+        deliveredAt:
+          type: string
+          format: date-time
+          description: Report delivery time
+        deliveryStatus:
+          type: string
+          enum: [pending, delivered, failed, retrying]
+          description: Delivery state
+        deliveryTargets:
+          type: array
+          items:
+            type: string
+          description: Delivery destinations
+
+    Configuration:
+      type: object
+      required:
+        - configId
+        - category
+        - value
+        - createdAt
+        - updatedAt
+      properties:
+        configId:
+          type: string
+          description: Configuration key identifier
+        category:
+          type: string
+          enum: [alert_thresholds, notification_channels, ai_parameters, authentication, discovery]
+          description: Configuration category
+        value:
+          type: object
+          description: Configuration value
+        description:
+          type: string
+          description: Human-readable description
+        createdAt:
+          type: string
+          format: date-time
+          description: Creation time
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last modification time
+        updatedBy:
+          type: string
+          description: User who made the change
+        isSensitive:
+          type: boolean
+          description: Whether value contains secrets
+        environment:
+          type: string
+          description: Environment scope
+
+    WebhookResponse:
+      type: object
+      required:
+        - message
+        - alertsReceived
+        - sessionsTriggered
+      properties:
+        message:
+          type: string
+          description: Response message
+        alertsReceived:
+          type: integer
+          description: Number of alerts processed
+        sessionsTriggered:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Analysis sessions created
+        correlatedAlerts:
+          type: integer
+          description: Number of alerts correlated
+        suppressedAlerts:
+          type: integer
+          description: Number of alerts suppressed
+
+    ReportDeliveryRequest:
+      type: object
+      required:
+        - reportType
+        - deliveryTargets
+      properties:
+        reportType:
+          type: string
+          enum: [summary, detailed, executive]
+          description: Type of report to generate
+        format:
+          type: string
+          enum: [json, markdown, html, slack, email]
+          description: Output format
+        deliveryTargets:
+          type: array
+          items:
+            type: string
+          description: Delivery destinations
+        priority:
+          type: string
+          enum: [low, normal, high, urgent]
+          description: Delivery priority
+          default: normal
+
+    ReportDeliveryResponse:
+      type: object
+      required:
+        - reportId
+        - deliveryStatus
+      properties:
+        reportId:
+          type: string
+          format: uuid
+          description: Generated report identifier
+        deliveryStatus:
+          type: string
+          enum: [pending, delivered, failed, retrying]
+          description: Initial delivery status
+        estimatedDeliveryTime:
+          type: string
+          format: date-time
+          description: Expected delivery completion
+
+    ConfigurationUpdate:
+      type: object
+      required:
+        - configId
+        - value
+      properties:
+        configId:
+          type: string
+          description: Configuration key to update
+        value:
+          type: object
+          description: New configuration value
+        description:
+          type: string
+          description: Updated description
+        environment:
+          type: string
+          description: Environment scope
+
+    HealthStatus:
+      type: object
+      required:
+        - status
+        - timestamp
+        - dependencies
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded, unhealthy]
+          description: Overall system health
+        timestamp:
+          type: string
+          format: date-time
+          description: Health check timestamp
+        version:
+          type: string
+          description: Application version
+        dependencies:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              status:
+                type: string
+                enum: [healthy, unhealthy]
+              lastChecked:
+                type: string
+                format: date-time
+              error:
+                type: string
+          description: Dependency health status
+
+    Error:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Error code
+        message:
+          type: string
+          description: Human-readable error message
+        details:
+          type: object
+          description: Additional error details
+        timestamp:
+          type: string
+          format: date-time
+          description: Error timestamp
+        requestId:
+          type: string
+          description: Request identifier for tracking
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token for API authentication
+
+security:
+  - bearerAuth: []
